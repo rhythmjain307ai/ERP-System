@@ -17,7 +17,7 @@ async function reverseEntry(tx, entryId, p) {
   const entry = await tx.accounting_entry.findUnique({ where: { accounting_entry_id: entryId }, include: { journal_entry: { include: { journal_line: true } } } });
   if (!entry) throw new NotFoundError('accounting entry');
   if (entry.status !== 'POSTED' || entry.reversal_of_id) throw new ApiError(409, 'Entry is already reversed or is itself a reversal');
-  if (p.date < entry.entry_date) throw new ValidationError('Reversal date cannot precede the original entry');
+  if (p.date < utcDate(entry.entry_date)) throw new ValidationError('Reversal date cannot precede the original entry');
   if (entry.journal_entry.length !== 1 || entry.journal_entry[0].status !== 'POSTED') throw new ApiError(409, 'Source journal is not eligible for reversal');
   const original = entry.journal_entry[0];
   const result = await postJournal(tx, { companyId: entry.company_id, sourceType: 'REVERSAL', sourceId: entryId, date: p.date, userId: p.userId,

@@ -12,11 +12,17 @@ test.afterEach(async () => { if (context) await context.cleanup(); });
 test.after(async () => { await prisma.$disconnect(); });
 function post(path, body = {}) { return request(app).post(`/api/sales/${path}`).set('Authorization', context.auth).send(body); }
 function get(path, query = {}) { return request(app).get(`/api/sales/${path}`).query(query).set('Authorization', context.auth); }
+function dateOffset(days) {
+  const date = new Date();
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 async function draftInvoice(overrides = {}) {
   const response = await post('invoices', {
     invoice_number: `AR-INV-${Date.now()}-${Math.random()}`,
-    invoice_type: 'SERVICE_INVOICE', customer_id: context.customerId, invoice_date: '2026-09-25', due_date: '2026-10-25',
+    invoice_type: 'SERVICE_INVOICE', customer_id: context.customerId, invoice_date: dateOffset(0), due_date: dateOffset(30),
     items: [{ inventory_item_id: context.inventoryItemId, description: 'Service', uom: 'EA', quantity: '2', unit_price: '100', gst_rate: '18' }],
     ...overrides
   });
@@ -54,13 +60,13 @@ test('AR list, detail, customer and due-date filters return effective balances',
   const invoice = await draftInvoice();
   await post(`invoices/${invoice.sales_invoice_id}/issue`);
   const ar = await prisma.accounts_receivable.findUnique({ where: { sales_invoice_id: BigInt(invoice.sales_invoice_id) } });
-  const list = await get('accounts-receivable', { customer_id: context.customerId, status: 'OPEN', due_from: '2026-10-01', due_to: '2026-10-31' });
+  const list = await get('accounts-receivable', { customer_id: context.customerId, status: 'OPEN', due_from: dateOffset(29), due_to: dateOffset(31) });
   assert.equal(list.status, 200); assert.equal(list.body.meta.total, 1); assert.equal(list.body.data[0].outstanding_amount, '236');
   const customer = await get(`customers/${context.customerId}/accounts-receivable`);
   assert.equal(customer.status, 200); assert.equal(customer.body.meta.total, 1);
   const detail = await get(`accounts-receivable/${ar.accounts_receivable_id}`);
   assert.equal(detail.status, 200); assert.equal(detail.body.data.sales_invoice.invoice_number, invoice.invoice_number);
-  assert.equal((await get('accounts-receivable', { due_from: '2026-11-01', due_to: '2026-10-01' })).status, 400);
+  assert.equal((await get('accounts-receivable', { due_from: dateOffset(31), due_to: dateOffset(29) })).status, 400);
 });
 
 test('overdue AR is detected and included in the correct aging bucket', { skip: !integration }, async () => {

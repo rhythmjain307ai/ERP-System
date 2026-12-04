@@ -905,11 +905,11 @@ test('increments approval request versions', { skip: !integration }, async () =>
 });
 
 test('does not expose password hashes in user responses', { skip: !integration }, async () => {
-  const list = await request(app).get('/api/master/users');
+  const list = await request(app).get('/api/master/users').set('Authorization', context.auth);
   assert.equal(list.status, 200);
   assert.ok(list.body.data.every((user) => !Object.hasOwn(user, 'password_hash')));
 
-  const get = await request(app).get(`/api/master/users/${context.userId}`);
+  const get = await request(app).get(`/api/master/users/${context.userId}`).set('Authorization', context.auth);
   assert.equal(get.status, 200);
   assert.equal(Object.hasOwn(get.body.data, 'password_hash'), false);
 });
