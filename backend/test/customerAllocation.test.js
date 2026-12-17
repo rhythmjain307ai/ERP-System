@@ -11,10 +11,11 @@ test.beforeEach(async () => { context = await setup(); });
 test.afterEach(async () => { if (context) await context.cleanup(); });
 test.after(async () => { await prisma.$disconnect(); });
 function post(path, body = {}) { return request(app).post(`/api/sales/${path}`).set('Authorization', context.auth).send(body); }
+function ymd(daysFromToday) { const date = new Date(); date.setUTCDate(date.getUTCDate() + daysFromToday); return date.toISOString().slice(0, 10); }
 
 async function receivable(amount = '100', customerId = context.customerId) {
   const invoice = await post('invoices', { invoice_number: `ALLOC-INV-${Date.now()}-${Math.random()}`, invoice_type: 'SERVICE_INVOICE', customer_id: customerId,
-    invoice_date: '2026-09-25', items: [{ inventory_item_id: context.inventoryItemId, description: 'Service', uom: 'EA', quantity: '1', unit_price: amount, gst_rate: '0' }] });
+    invoice_date: ymd(0), due_date: ymd(30), items: [{ inventory_item_id: context.inventoryItemId, description: 'Service', uom: 'EA', quantity: '1', unit_price: amount, gst_rate: '0' }] });
   assert.equal(invoice.status, 201); const invoiceId = invoice.body.data.sales_invoice_id; context.created.invoiceIds.push(BigInt(invoiceId));
   assert.equal((await post(`invoices/${invoiceId}/issue`)).status, 200);
   const ar = await prisma.accounts_receivable.findUnique({ where: { sales_invoice_id: BigInt(invoiceId) } });
@@ -22,7 +23,7 @@ async function receivable(amount = '100', customerId = context.customerId) {
 }
 
 async function receipt(amount = '100', customerId = context.customerId) {
-  const response = await post('payments', { customer_id: customerId, payment_type: 'CUSTOMER_RECEIPT', payment_date: '2026-09-25', mode: 'CASH', amount });
+  const response = await post('payments', { customer_id: customerId, payment_type: 'CUSTOMER_RECEIPT', payment_date: ymd(0), mode: 'CASH', amount });
   assert.equal(response.status, 201); return response.body.data.payment_id;
 }
 

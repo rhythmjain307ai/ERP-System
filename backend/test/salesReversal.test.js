@@ -12,7 +12,12 @@ test.afterEach(async () => { if (context) await context.cleanup(); });
 test.after(async () => { await prisma.$disconnect(); });
 function post(path, body = {}) { return request(app).post(`/api/sales/${path}`).set('Authorization', context.auth).send(body); }
 function get(path, query = {}) { return request(app).get(`/api/sales/${path}`).query(query).set('Authorization', context.auth); }
-async function draft(amount = '100', date = '2026-09-01') {
+function ymd(daysFromToday = 0) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + daysFromToday);
+  return date.toISOString().slice(0, 10);
+}
+async function draft(amount = '100', date = ymd(-2)) {
   const response = await post('invoices', { invoice_number: `REV-SALES-${Date.now()}-${Math.random()}`, invoice_type: 'SERVICE_INVOICE', customer_id: context.customerId,
     invoice_date: date, items: [{ inventory_item_id: context.inventoryItemId, description: 'Service', uom: 'EA', quantity: '1', unit_price: amount, gst_rate: '0' }] });
   assert.equal(response.status, 201); context.created.invoiceIds.push(BigInt(response.body.data.sales_invoice_id)); return response.body.data;
@@ -20,12 +25,12 @@ async function draft(amount = '100', date = '2026-09-01') {
 async function issued(amount = '100') { const invoice = await draft(amount); assert.equal((await post(`invoices/${invoice.sales_invoice_id}/issue`)).status, 200); return invoice; }
 async function pay(invoice, amount) {
   const ar = await prisma.accounts_receivable.findUnique({ where: { sales_invoice_id: BigInt(invoice.sales_invoice_id) } });
-  const payment = await post('payments', { customer_id: context.customerId, payment_type: 'CUSTOMER_RECEIPT', payment_date: '2026-09-25', mode: 'CASH', amount });
+  const payment = await post('payments', { customer_id: context.customerId, payment_type: 'CUSTOMER_RECEIPT', payment_date: ymd(-1), mode: 'CASH', amount });
   assert.equal(payment.status, 201);
   const allocation = await post(`payments/${payment.body.data.payment_id}/allocations`, { allocations: [{ accounts_receivable_id: ar.accounts_receivable_id.toString(), allocated_amount: amount }] });
   assert.equal(allocation.status, 201); return { payment: payment.body.data, allocation: allocation.body.data.allocations[0], ar };
 }
-const reason = { reason: 'Customer correction', reversal_date: '2026-09-25' };
+const reason = { reason: 'Customer correction', reversal_date: ymd() };
 
 test('sales invoice reversal cancels AR and creates exact reversing journal without deleting history', { skip: !integration }, async () => {
   const invoice = await issued();
@@ -76,7 +81,7 @@ test('customer ledger retains dated invoice and payment reversal adjustments', {
   await post(`payments/${transaction.payment.payment_id}/reverse`, reason); await post(`invoices/${invoice.sales_invoice_id}/reverse`, reason);
   const current = await get(`customers/${context.customerId}/ledger`);
   assert.equal(current.status, 200); assert.deepEqual(current.body.data.entries.map(row => row.type), ['SALES_INVOICE', 'PAYMENT_ALLOCATION', 'ADJUSTMENT', 'ADJUSTMENT']); assert.equal(current.body.data.closing_balance, '0');
-  const historical = await get(`customers/${context.customerId}/statement`, { to: '2026-09-01' });
+  const historical = await get(`customers/${context.customerId}/statement`, { to: ymd(-2) });
   assert.equal(historical.body.data.entries.length, 1); assert.equal(historical.body.data.closing_balance, '100');
 });
 
