@@ -13,11 +13,11 @@ test.after(async () => { await prisma.$disconnect(); });
 function post(path, body = {}) { return request(app).post(`/api/sales/${path}`).set('Authorization', context.auth).send(body); }
 function get(path, query = {}) { return request(app).get(`/api/sales/${path}`).query(query).set('Authorization', context.auth); }
 function ymd(daysFromToday = 0) {
-    const date = new Date();
-      date.setUTCDate(date.getUTCDate() + daysFromToday);
-        return date.toISOString().slice(0, 10);
-        }
-        async function draft(amount = '100', date = ymd(-2)) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + daysFromToday);
+  return date.toISOString().slice(0, 10);
+}
+async function draft(amount = '100', date = ymd(-2)) {
   const response = await post('invoices', { invoice_number: `REV-SALES-${Date.now()}-${Math.random()}`, invoice_type: 'SERVICE_INVOICE', customer_id: context.customerId,
     invoice_date: date, items: [{ inventory_item_id: context.inventoryItemId, description: 'Service', uom: 'EA', quantity: '1', unit_price: amount, gst_rate: '0' }] });
   assert.equal(response.status, 201); context.created.invoiceIds.push(BigInt(response.body.data.sales_invoice_id)); return response.body.data;
