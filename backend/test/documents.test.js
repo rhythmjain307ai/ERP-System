@@ -18,7 +18,7 @@ test('ten authenticated uploads preserve results across upload, detail, and list
     t.after(() => { target[name] = original; });
   }
   const allowed = ['PENDING','PROCESSING','EXTRACTED','UNDER_REVIEW','VALIDATION_FAILED','APPROVED','REJECTED'];
-  mockMethod(prisma.users, 'findUnique', async () => ({ user_id: 1n, is_active: true, role: { role_permission: [{ permission: { permission_code: 'documents.write' } }, { permission: { permission_code: 'documents.review' } }] } }));
+  mockMethod(prisma.users, 'findUnique', async () => ({ user_id: 1n, is_active: true, employee: { company_id: 1n }, role: { role_permission: [{ permission: { permission_code: 'documents.write' } }, { permission: { permission_code: 'documents.review' } }] } }));
   mockMethod(prisma.document, 'create', async ({ data }) => {
     const { invoice_extraction_review, ...rest } = data;
     const doc = { ...rest, document_id: BigInt(documents.length + 1), uploaded_at: new Date() };

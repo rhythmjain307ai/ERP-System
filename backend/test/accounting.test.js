@@ -87,3 +87,33 @@ test('invalid configured account types are rejected', { skip: !integration }, as
   assert.equal(response.status, 400);
   assert.equal((await prisma.company_finance_config.findUnique({ where: { company_id: BigInt(context.companyId) } })).payable_account_id, context.financeFields.payable_account_id);
 });
+
+
+test('finance readiness reports all mappings and rejects cross-company access', { skip: !integration }, async () => {
+  const path = '/api/procurement/finance-config/' + context.companyId + '/readiness';
+  const get = () => request(app).get(path).set('Authorization', context.auth);
+  assert.equal((await request(app).get(path)).status, 401);
+  const ready = await get();
+  assert.equal(ready.status, 200);
+  assert.equal(ready.body.data.ready, true);
+  assert.equal(ready.body.data.purchase_ready, true);
+  assert.equal(ready.body.data.sales_ready, true);
+  assert.equal(ready.body.data.mappings.length, Object.keys(context.financeFields).length);
+  const other = await setup();
+  try {
+    assert.equal((await request(app).get('/api/procurement/finance-config/' + other.companyId + '/readiness').set('Authorization', context.auth)).status, 403);
+  } finally { await other.cleanup(); }
+  const companyId = BigInt(context.companyId);
+  try {
+    await prisma.company_finance_config.update({ where: { company_id: companyId }, data: { receivable_account_id: null, sales_revenue_account_id: context.financeFields.inventory_account_id } });
+    const incomplete = await get();
+    assert.equal(incomplete.status, 200);
+    assert.equal(incomplete.body.data.ready, false);
+    assert.equal(incomplete.body.data.purchase_ready, true);
+    assert.equal(incomplete.body.data.sales_ready, false);
+    assert.equal(incomplete.body.data.mappings.find(row => row.field === 'receivable_account_id').status, 'MISSING');
+    assert.equal(incomplete.body.data.mappings.find(row => row.field === 'sales_revenue_account_id').status, 'WRONG_TYPE');
+  } finally {
+    await prisma.company_finance_config.update({ where: { company_id: companyId }, data: { receivable_account_id: context.financeFields.receivable_account_id, sales_revenue_account_id: context.financeFields.sales_revenue_account_id } });
+  }
+});

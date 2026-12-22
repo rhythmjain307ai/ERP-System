@@ -43,6 +43,9 @@ async function act(req, res) {
     await tx.$queryRaw`SELECT "approval_request_id" FROM "public"."approval_request" WHERE "approval_request_id" = ${requestId} FOR UPDATE`;
     const request = await tx.approval_request.findUnique({ where: { approval_request_id: requestId }, include: { approval_workflow: { include: { approval_step: { orderBy: { step_number: 'asc' } } } } } });
     if (!request) throw new NotFoundError('approval request');
+    const requester = request.requester_id == null ? null : await tx.users.findUnique({ where: { user_id: request.requester_id }, select: { employee: { select: { company_id: true } } } });
+    if (!requester?.employee) throw new NotFoundError('approval request');
+    assertCompanyAccess(req, requester.employee.company_id);
     if (request.status !== 'PENDING') throw new ApiError(409, `Approval request is already ${request.status}`);
     if (!request.approval_workflow.is_active || request.approval_workflow.transaction_type !== request.transaction_type) throw new ApiError(409, 'Approval workflow is inactive or mismatched');
     if (req.body.transaction_type !== undefined && req.body.transaction_type !== request.transaction_type) throw new ValidationError('transaction_type does not match approval request');

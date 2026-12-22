@@ -886,11 +886,29 @@ test('increments approval request versions', { skip: !integration }, async () =>
 });
 
 test('does not expose password hashes in user responses', { skip: !integration }, async () => {
-  const list = await request(app).get('/api/master/users');
+  const list = await request(app).get('/api/master/users').set("Authorization", context.auth);
   assert.equal(list.status, 200);
   assert.ok(list.body.data.every((user) => !Object.hasOwn(user, 'password_hash')));
 
-  const get = await request(app).get(`/api/master/users/${context.userId}`);
+  const get = await request(app).get(`/api/master/users/${context.userId}`).set("Authorization", context.auth);
   assert.equal(get.status, 200);
   assert.equal(Object.hasOwn(get.body.data, 'password_hash'), false);
+});
+
+
+test('generic master data requires authentication and isolates two companies', { skip: !integration }, async () => {
+  const other = await setupIntegration();
+  try {
+    const path = '/api/master/customers';
+    assert.equal((await request(app).get(path)).status, 401);
+    const list = await request(app).get(path).set('Authorization', context.auth);
+    assert.equal(list.status, 200);
+    assert.ok(list.body.data.every(row => row.company_id === context.companyId));
+    const foreign = path + '/' + other.customerId;
+    assert.equal((await request(app).get(foreign).set('Authorization', context.auth)).status, 404);
+    assert.equal((await request(app).patch(foreign).set('Authorization', context.auth).send({ customer_name: 'unauthorized' })).status, 404);
+    assert.equal((await request(app).delete(foreign).set('Authorization', context.auth)).status, 404);
+    const spoof = await request(app).post(path).set('Authorization', context.auth).send({ company_id: other.companyId, customer_code: 'SPOOF', customer_name: 'SPOOF' });
+    assert.equal(spoof.status, 403);
+  } finally { await other.cleanup(); }
 });

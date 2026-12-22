@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
 const { NotFoundError, ValidationError } = require('../lib/errors');
+const { assertCompanyAccess } = require('../lib/finance');
 const { calculateNetWeight, decimal } = require('../lib/weighbridge');
 
 function id(value, field) {
@@ -40,8 +41,18 @@ function createData(body) {
   };
 }
 
+async function checkRelations(req, data) {
+  assertCompanyAccess(req, req.companyId);
+  for (const [model, field, relation] of [['grn', 'grn_id', 'vendor'], ['delivery', 'delivery_id', 'customer'], ['job_work_challan', 'job_work_challan_id', 'vendor']]) {
+    if (data[field] == null) continue;
+    const record = await prisma[model].findFirst({ where: { [field]: data[field], [relation]: { company_id: req.companyId } } });
+    if (!record) throw new NotFoundError(model);
+  }
+}
+
 async function create(req, res) {
   const data = createData(req.body);
+  await checkRelations(req, data);
   const result = await prisma.weighbridge_ticket.create({ data });
   res.status(201).json({ success: true, data: result });
 }
@@ -50,6 +61,7 @@ async function update(req, res) {
   const ticketId = id(req.params.id, 'id');
   const existing = await prisma.weighbridge_ticket.findUnique({ where: { weighbridge_ticket_id: ticketId } });
   if (!existing) throw new NotFoundError('weighbridge ticket');
+  await checkRelations(req, existing);
 
   const data = {
     ticket_number: req.body.ticket_number,
@@ -68,6 +80,7 @@ async function update(req, res) {
     data.net_weight_kg = calculateNetWeight(grossWeight, tareWeight);
   }
   Object.keys(data).forEach((key) => data[key] === undefined && delete data[key]);
+  await checkRelations(req, data);
   const result = await prisma.weighbridge_ticket.update({ where: { weighbridge_ticket_id: ticketId }, data });
   res.json({ success: true, data: result });
 }

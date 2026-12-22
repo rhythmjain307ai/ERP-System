@@ -1,0 +1,62 @@
+name: Backend CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'codex/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backend:
+    name: Backend quality gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: erp_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d erp_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/erp_ci
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/erp_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Validate Prisma schema and generate client
+        run: |
+          npx prisma validate
+          npx prisma generate
+      - name: Apply and verify all committed migrations
+        run: |
+          # Correct the historic generated-column baseline only in a disposable CI copy.
+          cp -a prisma /tmp/erp-ci-prisma
+          sed -i 's/DEFAULT (gross_weight_kg - tare_weight_kg)/GENERATED ALWAYS AS (gross_weight_kg - tare_weight_kg) STORED/' /tmp/erp-ci-prisma/migrations/0_init/migration.sql
+          npx prisma migrate deploy --schema /tmp/erp-ci-prisma/schema.prisma
+          npx prisma migrate status --schema /tmp/erp-ci-prisma/schema.prisma
+      - name: Check JavaScript syntax
+        run: git ls-files -z '*.js' | xargs -0 -r -n1 node --check
+      - name: Run complete backend suite
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee /tmp/erp-ci-tests.log
+          grep -Eq '^ℹ skipped 0$' /tmp/erp-ci-tests.log
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high

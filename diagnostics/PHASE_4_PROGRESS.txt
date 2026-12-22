@@ -1,0 +1,33 @@
+PHASE 4 - PRODUCTION READINESS
+22 December 2026
+
+Checkpoint 1 - Initial company isolation audit
+The Codespace is connected. Phase 4 is on codex/phase-4-company-isolation, based on merged main commit 0ed094b.
+We found that generic list and detail routes do not require login. The shared CRUD controller reads and changes records by ID without checking which company owns them. A user could potentially see or change another company's information. Authentication already supplies the user's company from their employee record.
+Priority: P0. Next, complete the route and Prisma ownership inventory, protect reads and writes, validate related records, and test with two companies.
+
+Remaining milestones: finance readiness, CI gates, staging smoke tests, backup recovery, monitoring, role verification, API documentation and UAT support.
+
+Checkpoint 2 - Initial isolation implementation (in progress)
+Generic reads now require login. Company-owned records use company filters, including inherited warehouse ownership. Shared records and user administration need additional policy review. The official backend test run has started and a two-company regression case has been added.
+
+Checkpoint 3 - Two-company test passed
+The new test verified that anonymous customer listing is rejected, another company customer cannot be read, updated or deleted, and a forged company ID is rejected. Result: 1 passed, 0 failed.
+
+Checkpoint 4 - Baseline full regression passed
+The official backend suite finished with 277 passed, zero failed and zero skipped. The separate new company isolation test also passed. The final full suite is being rerun with the new test included.
+
+Checkpoint 5 - Further audit findings
+Document list/create operations do not yet consistently enforce company ownership. Approval requests and weighbridge tickets have indirect or optional ownership links and require a separate design review before multi-company release. Generic shared reference data and stock movement foreign keys also require further testing. Company isolation remains open.
+
+Checkpoint 6 - Final regression test passed
+Official npm test: 278 passed, zero failed, zero skipped. This includes the new two-company customer isolation test. Generic CRUD fixes are working against the existing regression suite. Remaining ownership gaps in documents and approvals are still open.
+
+Checkpoint 7 - Finance readiness discovery started
+The existing finance configuration controller already validates account mappings, restricts changes to the company and records an audit entry. Next we need a read-only readiness check that tells a company what is missing before posting. The isolation audit remains open for the additional endpoint families documented above.
+
+MAJOR MILESTONE - Finance configuration onboarding completed
+Added a secured readiness endpoint that checks every required purchase and sales GL mapping and reports missing, inactive, invalid or wrong-type accounts. Companies can check purchasing and sales readiness separately before posting. The existing configuration save and bank GL mapping operations continue to validate company ownership and account types, save transactionally, and record audit history. The new test verified fully configured and incomplete companies plus unauthenticated and cross-company access. Full backend suite: 279 passed, 0 failed, 0 skipped (exit 0). Remaining company-isolation findings are still open.
+
+MAJOR MILESTONE - Company isolation backlog hardening (23 December 2026)
+Added company checks to document and review requests, approval actions, weighbridge linked records and stock movement lot references. Updated the document test fixture to represent a company-linked user. Full backend suite rerun after reconnection: 279 passed, 0 failed, 0 skipped. Dedicated cross-company tests for the newly hardened routes and a review of shared master-data policy remain outstanding; company isolation is not yet fully closed.

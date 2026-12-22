@@ -935,10 +935,15 @@ async function getVendorInvoice(req, res) {
   res.json({ success: true, data: addInvoiceMatchStatus(publicInvoice) });
 }
 
+function documentCompanyScope(req) {
+  assertCompanyAccess(req, req.companyId);
+  return { users: { employee: { company_id: req.companyId } } };
+}
+
 async function createDocument(req, res) {
   required(req.body, ['document_type', 'file_name']);
   const result = await prisma.$transaction(async (tx) => {
-    const document = await tx.document.create({ data: { document_type: req.body.document_type, reference_type: req.body.reference_type, reference_id: req.body.reference_id === undefined ? undefined : id(req.body.reference_id, 'reference_id'), file_name: req.body.file_name, file_url: req.body.file_url, mime_type: req.body.mime_type, uploaded_by: req.body.uploaded_by === undefined ? undefined : id(req.body.uploaded_by, 'uploaded_by'), metadata: req.body.metadata || {} } });
+    const document = await tx.document.create({ data: { document_type: req.body.document_type, reference_type: req.body.reference_type, reference_id: req.body.reference_id === undefined ? undefined : id(req.body.reference_id, 'reference_id'), file_name: req.body.file_name, file_url: req.body.file_url, mime_type: req.body.mime_type, uploaded_by: req.user.user_id, metadata: req.body.metadata || {} } });
     if (!req.body.review) return document;
     await tx.invoice_extraction_review.create({ data: { document_id: document.document_id, extraction_status: req.body.review.extraction_status, extraction_engine: req.body.review.extraction_engine, extraction_version: req.body.review.extraction_version, raw_ocr_output: req.body.review.raw_ocr_output, extracted_fields: req.body.review.extracted_fields, confidence_score: req.body.review.confidence_score === undefined ? undefined : number(req.body.review.confidence_score, 'confidence_score') } });
     return tx.document.findUnique({ where: { document_id: document.document_id }, include: { invoice_extraction_review: true } });
@@ -949,7 +954,7 @@ async function createDocument(req, res) {
 async function listDocuments(req, res) {
   const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
   const pageSize = Math.min(100, Math.max(1, Math.floor(Number(req.query.pageSize) || 25)));
-  const documents = await prisma.document.findMany({ include: { invoice_extraction_review: true }, orderBy: { uploaded_at: 'desc' } });
+  const documents = await prisma.document.findMany({ where: documentCompanyScope(req), include: { invoice_extraction_review: true }, orderBy: { uploaded_at: 'desc' } });
   const search = String(req.query.search || '').trim().toLowerCase();
   const filtered = documents.map(publicDocument).filter(document => {
     if (req.query.status && document.invoice_extraction_review?.extraction_status !== req.query.status) return false;
@@ -978,7 +983,7 @@ async function uploadDocument(req, res) {
 }
 
 async function retryDocument(req, res) {
-  const document = await prisma.document.findUnique({ where: { document_id: id(req.params.id) }, include: { invoice_extraction_review: true } });
+  const document = await prisma.document.findUnique({ where: { document_id: id(req.params.id), ...documentCompanyScope(req) }, include: { invoice_extraction_review: true } });
   if (!document) throw new NotFoundError('document');
   if (!['UNDER_REVIEW', 'VALIDATION_FAILED'].includes(document.invoice_extraction_review?.extraction_status)) throw new ApiError(409, 'Only failed or needs-review documents can be retried.');
   if (document.invoice_extraction_review.reviewed_at) throw new ApiError(409, 'This document has human corrections. Upload a new copy to avoid overwriting them.');
@@ -989,13 +994,13 @@ async function retryDocument(req, res) {
 }
 
 async function getDocument(req, res) {
-  const document = await prisma.document.findUnique({ where: { document_id: id(req.params.id) }, include: { invoice_extraction_review: true } });
+  const document = await prisma.document.findUnique({ where: { document_id: id(req.params.id), ...documentCompanyScope(req) }, include: { invoice_extraction_review: true } });
   if (!document) throw new NotFoundError('document');
   res.json({ success: true, data: publicDocument(document) });
 }
 
 async function getDocumentFile(req, res) {
-  const document = await prisma.document.findUnique({ where: { document_id: id(req.params.id) } });
+  const document = await prisma.document.findUnique({ where: { document_id: id(req.params.id), ...documentCompanyScope(req) } });
   if (!document) throw new NotFoundError('document');
   const safeName = path.basename(document.file_name);
   const filePath = path.resolve(uploadDirectory, safeName);
@@ -1005,18 +1010,18 @@ async function getDocumentFile(req, res) {
 }
 
 async function updateDocument(req, res) {
-  const document = await prisma.document.update({ where: { document_id: id(req.params.id) }, data: { document_type: req.body.document_type, reference_type: req.body.reference_type, reference_id: req.body.reference_id === undefined ? undefined : id(req.body.reference_id, 'reference_id'), file_name: req.body.file_name, file_url: req.body.file_url, mime_type: req.body.mime_type, metadata: req.body.metadata } });
+  const document = await prisma.document.update({ where: { document_id: id(req.params.id), ...documentCompanyScope(req) }, data: { document_type: req.body.document_type, reference_type: req.body.reference_type, reference_id: req.body.reference_id === undefined ? undefined : id(req.body.reference_id, 'reference_id'), file_name: req.body.file_name, file_url: req.body.file_url, mime_type: req.body.mime_type, metadata: req.body.metadata } });
   res.json({ success: true, data: document });
 }
 
 async function getReview(req, res) {
-  const review = await prisma.invoice_extraction_review.findUnique({ where: { invoice_extraction_review_id: id(req.params.id) } });
+  const review = await prisma.invoice_extraction_review.findUnique({ where: { invoice_extraction_review_id: id(req.params.id), document: documentCompanyScope(req) } });
   if (!review) throw new NotFoundError('invoice extraction review');
   res.json({ success: true, data: publicReview(review) });
 }
 
 async function updateReview(req, res) {
-  const existing = await prisma.invoice_extraction_review.findUnique({ where: { invoice_extraction_review_id: id(req.params.id) } });
+  const existing = await prisma.invoice_extraction_review.findUnique({ where: { invoice_extraction_review_id: id(req.params.id), document: documentCompanyScope(req) } });
   if (!existing) throw new NotFoundError('invoice extraction review');
   const decision = req.body.reviewer_decision;
   const fields = req.body.extracted_fields === undefined ? existing.extracted_fields : req.body.extracted_fields;
@@ -1025,7 +1030,7 @@ async function updateReview(req, res) {
   if (decision && !['APPROVED', 'REJECTED', 'NEEDS_CORRECTION'].includes(decision)) throw new ValidationError('Invalid review decision.');
   const status = databaseStatus(decision === 'APPROVED' ? 'APPROVED' : decision === 'REJECTED' ? 'REJECTED' : validation.status);
   if (decision === 'APPROVED' && validation.errors.length) throw new ValidationError('Resolve validation issues before approving this document.', { validationErrors: validation.errors });
-  const review = await prisma.invoice_extraction_review.update({ where: { invoice_extraction_review_id: id(req.params.id) }, data: { extraction_status: status, extracted_fields: fields || undefined, validation_errors: validation.errors, confidence_score: validation.confidence, reviewer_id: req.user.user_id, reviewer_decision: decision || 'NEEDS_CORRECTION', reviewed_at: new Date(), review_notes: req.body.review_notes, updated_at: new Date() } });
+  const review = await prisma.invoice_extraction_review.update({ where: { invoice_extraction_review_id: id(req.params.id), document: documentCompanyScope(req) }, data: { extraction_status: status, extracted_fields: fields || undefined, validation_errors: validation.errors, confidence_score: validation.confidence, reviewer_id: req.user.user_id, reviewer_decision: decision || 'NEEDS_CORRECTION', reviewed_at: new Date(), review_notes: req.body.review_notes, updated_at: new Date() } });
   console.info('Document review updated', { reviewId: review.invoice_extraction_review_id.toString(), status });
   res.json({ success: true, data: publicReview(review) });
 }
